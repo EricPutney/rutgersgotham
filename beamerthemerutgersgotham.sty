@@ -1,0 +1,330 @@
+% beamerthemerutgersgotham.sty
+% A drop-in beamer theme layered on top of beamertheme-gotham:
+%   - Rutgers red/charcoal palette
+%   - Inter sans for text, Computer Modern serif for math
+%   - Custom title page (banner + optional corner logos)
+%   - Custom section transition pages (auto-injected at every \section)
+%   - Flush-left bold-red frame titles, no top bar
+%   - Two-row footer (section progress bar + info row)
+%   - Auto-collected section-end frame numbers as dots on the progress bar
+%   - Three footer variants: main (\InstallFootline), appendix without a
+%     section label (\InstallAppendixFootline), and appendix WITH a section
+%     label (\InstallBackupFootline) for backup-slide subsections.
+%
+% Usage:
+%   \documentclass[aspectratio=169]{beamer}
+%   \usetheme{rutgersgotham}
+%
+%   \title[Short]{Long Title}
+%   \author[Short]{Author Name}
+%   \institute{Affiliation}
+%   \date{2026}
+%
+%   \renewcommand{\TalkTag}{Pheno 2026}        % bold-red prefix in footer
+%   \renewcommand{\TalkVenue}{Pittsburgh, May 2026}
+%   \renewcommand{\TitleSubtitle}{An italic subtitle on the title slide}
+%   \renewcommand{\TitleLeftLogo}{\includegraphics[width=26mm]{path/to/logo}}
+%   \renewcommand{\TitleRightLogo}{\includegraphics[width=14mm]{path/to/logo}}
+%
+%   ... main talk slides with \section{...} ...
+%
+%   \appendix
+%   \InstallAppendixFootline    % References, etc. -- no section label
+%   \begin{frame}{References}\printbibliography\end{frame}
+%
+%   \section[Backup]{Backup Slides}
+%   \InstallBackupFootline      % "Backup" appears as section name in footer
+%   ... backup frames ...
+%
+% Two compiles are needed for the section-progress dots and total frame
+% count to settle (they flow through .aux / .nav).
+
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{beamerthemerutgersgotham}[2026/05/09 Rutgers Gotham theme]
+
+% ---- Base theme ----
+\usetheme{gotham}
+\gothamset{partframe default=false}
+\boolfalse{sectionContent}
+\boolfalse{partContent}
+\boolfalse{subsectionContent}
+
+% ---- Required packages ----
+\RequirePackage{tikz}
+\usetikzlibrary{calc}
+\usetikzlibrary{positioning}
+\usetikzlibrary{fit}
+% Background layer so the title-page banner can be drawn behind the
+% author/institute/date node after that node has been placed (and its
+% bounding box is therefore known).
+\pgfdeclarelayer{background}
+\pgfsetlayers{background,main}
+\RequirePackage{appendixnumberbeamer}
+
+% ---- Font: Inter ----
+% Bypass the inter package (which pulls babel-greek's lgrenc.def) and load
+% the family directly via the .fd files shipped with inter. Math falls back
+% to default LaTeX (Computer Modern), keeping symbols crisp.
+\RequirePackage[T1]{fontenc}
+\renewcommand{\sfdefault}{Inter-LF}
+\renewcommand{\familydefault}{\sfdefault}
+\usefonttheme[onlymath]{serif}
+
+% ---- Rutgers palette ----
+\definecolor{RUred}{HTML}{CC0033}
+\definecolor{RUcharcoal}{HTML}{5F6172}
+\definecolor{RUgrey}{HTML}{6B7280}
+\definecolor{RUlightgrey}{HTML}{E5E7EB}
+
+% ---- User-overridable knobs ----
+\newcommand{\TalkTag}{Talk}
+\newcommand{\TalkVenue}{Venue, Date}
+\newcommand{\TitleSubtitle}{}
+\newcommand{\TitleLeftLogo}{}
+\newcommand{\TitleRightLogo}{}
+% \TitleAuthors drives the author line on the title-page banner only.
+% Defaults to \insertauthor (i.e. whatever \author{...} is set to), but can
+% be overridden to list collaborators, bold a name, etc., without affecting
+% the footer's \insertshortauthor.
+\newcommand{\TitleAuthors}{\insertauthor}
+\providecommand{\SectionEndFrames}{}
+
+% Appendix flag: section page template reads this to suppress "Section N"
+% on appendix-mode section transitions (e.g. the Backup Slides break).
+% Flipped by our \appendix patch below.
+\newif\ifSBInAppendix \SBInAppendixfalse
+
+% ---- Title page ----
+\setbeamercolor{title}{fg=black}
+\setbeamercolor{subtitle}{fg=RUred}
+\setbeamercolor{author}{fg=white}
+\setbeamercolor{institute}{fg=white}
+\setbeamercolor{date}{fg=white}
+\setbeamertemplate{title page}{%
+    \begin{tikzpicture}[remember picture, overlay]
+        % Optional corner logos -- anchored at their vertical centers so
+        % they stay aligned regardless of their individual heights.
+        \node[anchor=west, inner sep=0pt]
+            at ([xshift=6mm,yshift=-13mm]current page.north west)
+            {\TitleLeftLogo};
+        \node[anchor=east, inner sep=0pt]
+            at ([xshift=-6mm,yshift=-13mm]current page.north east)
+            {\TitleRightLogo};
+        % Title: bottom of the bbox sits on the page midline (y=45mm from
+        % the page top, since paperheight=90mm in 16:9 mode).
+        \node[anchor=south west, inner sep=0pt, text width=0.92\paperwidth]
+            at ([xshift=8mm,yshift=-45mm]current page.north west) {%
+                {\color{black}\fontsize{22pt}{26pt}\bfseries\selectfont\raggedright\inserttitle\par}%
+            };
+        % Subtitle: drops below the midline.
+        \node[anchor=north west, inner sep=0pt, text width=0.92\paperwidth]
+            at ([xshift=8mm,yshift=-47mm]current page.north west) {%
+                {\color{RUred}\fontsize{12pt}{15pt}\itshape\selectfont\raggedright\TitleSubtitle\par}%
+            };
+        % Author / institute. Anchored so the band that wraps it (with 7pt
+        % vertical padding below) sits clear of the bottom info row.
+        \node[name=titleauthblock, anchor=south west, inner sep=0pt,
+              text width=0.85\paperwidth]
+            at ([xshift=8mm,yshift=14mm]current page.south west) {%
+                \color{white}\linespread{1.05}\selectfont%
+                {\fontsize{12pt}{14pt}\selectfont\TitleAuthors}\par%
+                \vspace{1.0mm}%
+                {\fontsize{12pt}{14pt}\normalfont\selectfont\insertinstitute}%
+            };
+        % Red banner: full page width, fitted to the author block with
+        % half-line-height padding (band font is 12/14pt -> 7pt half-line).
+        \begin{pgfonlayer}{background}
+            \fill[RUred]
+                ([yshift=7pt]current page.west |- titleauthblock.north)
+                rectangle
+                ([yshift=-7pt]current page.east |- titleauthblock.south);
+        \end{pgfonlayer}
+        % Bottom info row: talk tag on the left, date on the right.
+        \node[anchor=south west, inner sep=0pt]
+            at ([xshift=8mm,yshift=4mm]current page.south west)
+            {\scriptsize\color{RUgrey}{\bfseries\color{RUred}\TalkTag}};
+        \node[anchor=south east, inner sep=0pt]
+            at ([xshift=-8mm,yshift=4mm]current page.south east)
+            {\scriptsize\color{RUgrey}\insertdate};
+    \end{tikzpicture}%
+}
+
+% ---- Section transition page ----
+% In the main talk: "Section N" prefix + rule + section title.
+% In appendix (e.g. \section[Backup]{Backup Slides}): rule + title only, no
+% numbered prefix -- appendix sections aren't part of the talk's section count.
+\setbeamertemplate{section page}{%
+    \begin{tikzpicture}[remember picture, overlay]
+        \node[anchor=west, inner sep=0pt, text width=0.85\paperwidth]
+            at ([xshift=12mm]current page.west) {%
+                \raggedright%
+                \ifSBInAppendix\else
+                    {\fontsize{18pt}{20pt}\bfseries\color{RUred}\selectfont%
+                     Section~\insertsectionnumber\par}%
+                    \vspace{4mm}%
+                \fi
+                {\color{RUred}\rule{18mm}{1.4pt}}\par%
+                \vspace{6mm}%
+                {\fontsize{36pt}{40pt}\bfseries\color{black}\selectfont\raggedright%
+                 \insertsection\par}%   % LONG form (from \section[short]{long})
+            };
+    \end{tikzpicture}%
+}
+
+% ---- Frame title ----
+\setbeamercolor{frametitle}{fg=RUred, bg=white}
+\setbeamerfont{frametitle}{size=\Large, series=\bfseries}
+\setbeamertemplate{frametitle}{%
+    \nointerlineskip%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=2.8ex,dp=2.4ex,leftskip=1.2em,rightskip=1.2em]{frametitle}%
+        \usebeamerfont{frametitle}\insertframetitle%
+    \end{beamercolorbox}%
+}
+
+% ---- Body / itemize colors ----
+\setbeamercolor{progress bar fg}{bg=RUred}
+\setbeamercolor{progress bar bg}{bg=RUlightgrey}
+% Footline text uses a fresh color name; beamer's built-in `footline` color
+% must NOT be redefined here (white-on-white was the old symptom).
+\setbeamercolor{ftxt}{fg=RUgrey, bg=white}
+\setbeamercolor{normal text}{fg=black, bg=white}
+\setbeamercolor{itemize item}{fg=RUred}
+\setbeamercolor{itemize subitem}{fg=RUgrey}
+\setbeamercolor{enumerate item}{fg=RUred}
+\setbeamercolor{alerted text}{fg=RUred}
+
+% ---- Footline machinery ----
+% Info row (used by both main and appendix variants):
+%   left  : <TalkTag in red> | author | venue/date
+%   right : <section in grey> | <page in red>
+% Argument supplies the right-cell prefix (section label in main, empty in appendix).
+\newcommand{\FootlineSep}{\enspace\textbar\enspace}
+\newcommand{\FootlineInfoRowBody}[1]{%
+    \hbox{%
+        \begin{beamercolorbox}[wd=.62\paperwidth,ht=3.2ex,dp=1.6ex,leftskip=1.2em]{ftxt}%
+            \scriptsize%
+            {\bfseries\color{RUred}\TalkTag}\FootlineSep\insertshortauthor\FootlineSep\TalkVenue\hfill%
+        \end{beamercolorbox}%
+        \begin{beamercolorbox}[wd=.38\paperwidth,ht=3.2ex,dp=1.6ex,rightskip=1.2em]{ftxt}%
+            \scriptsize\hfill#1{\bfseries\color{RUred}\insertframenumber\,/\,\inserttotalframenumber}%
+        \end{beamercolorbox}%
+    }%
+}
+% Drop the section label until the first section actually starts.
+% Uses \insertsectionhead -- the SHORT form from \section[short]{long}, with
+% \insertsection (long form) reserved for the section transition page.
+% Falls back to the long form when no short form is provided.
+\newcommand{\FootlineSectionLabel}{%
+    \ifnum\insertsectionnumber>0\relax
+        \insertsectionnumber.\,\insertsectionhead\FootlineSep
+    \fi
+}
+% Backup variant: short form only (no leading number). Appendix sections
+% aren't part of the talk's section count, so the number would either look
+% out of place ("8. Backup") or wrong ("1. Backup").
+\newcommand{\FootlineBackupSectionLabel}{%
+    \ifnum\insertsectionnumber>0\relax
+        \insertsectionhead\FootlineSep
+    \fi
+}
+\newcommand{\FootlineInfoRow}{\FootlineInfoRowBody{\FootlineSectionLabel}}
+\newcommand{\FootlineInfoRowBackup}{\FootlineInfoRowBody{\FootlineBackupSectionLabel}}
+
+% Appendix variant: no section label AND no page count, for uncounted
+% material like the References slide between \appendix and the backup
+% section. Drops the right-hand cell entirely so the whole right side
+% stays blank.
+\newcommand{\FootlineInfoRowAppendix}{%
+    \hbox{%
+        \begin{beamercolorbox}[wd=.62\paperwidth,ht=3.2ex,dp=1.6ex,leftskip=1.2em]{ftxt}%
+            \scriptsize%
+            {\bfseries\color{RUred}\TalkTag}\FootlineSep\insertshortauthor\FootlineSep\TalkVenue\hfill%
+        \end{beamercolorbox}%
+        \begin{beamercolorbox}[wd=.38\paperwidth,ht=3.2ex,dp=1.6ex,rightskip=1.2em]{ftxt}%
+            \scriptsize\hfill%
+        \end{beamercolorbox}%
+    }%
+}
+
+% Main footline: progress bar + info row.
+\newcommand{\InstallFootline}{%
+    \setbeamertemplate{footline}{%
+        \pgfmathsetmacro{\sbprogress}{min(\insertframenumber/\inserttotalframenumber, 1)}%
+        \pgfmathsetlengthmacro{\sbfillwidth}{\sbprogress\paperwidth}%
+        \vbox{%
+            \hbox{%
+                \begin{tikzpicture}
+                    \useasboundingbox (0pt,-1.6pt) rectangle (\paperwidth, 1.6pt);
+                    \fill[RUred!20] (0pt,0pt) rectangle (\paperwidth, 1.6pt);
+                    \fill[RUred] (0pt,0pt) rectangle (\sbfillwidth, 1.6pt);
+                    \foreach \f in \SectionEndFrames{%
+                        \pgfmathsetmacro{\sbfrac}{\f/\inserttotalframenumber}%
+                        \fill[RUred] (\sbfrac\paperwidth, 0.8pt) circle (1.6pt);%
+                    }%
+                \end{tikzpicture}%
+            }%
+            \FootlineInfoRow%
+        }%
+    }%
+}
+
+% Appendix footline: info row only -- no progress bar, no section label.
+% Re-issue this right after \appendix; both gotham's [standout] and \appendix
+% paths drop the custom template.
+\newcommand{\InstallAppendixFootline}{%
+    \setbeamertemplate{footline}{%
+        \vbox{\FootlineInfoRowAppendix}%
+    }%
+}
+
+% Backup footline: info row with the section name + page count (no progress
+% bar). Resets the frame counter so the count restarts at 1 -- intended use
+% is right after an appendix-mode \section[Backup]{Backup Slides}, so any
+% References-style slides between \appendix and this point don't count.
+% \inserttotalframenumber, owned by appendixnumberbeamer, is the final value
+% of the counter at end of document, so it naturally reflects N = number of
+% backup frames after this point.
+\newcommand{\InstallBackupFootline}{%
+    \setcounter{framenumber}{0}%
+    \setbeamertemplate{footline}{%
+        \vbox{\FootlineInfoRowBackup}%
+    }%
+}
+
+\InstallFootline
+
+% ---- Auto-collect section-end frame numbers + inject section page ----
+% Records the framenumber at the start of each section after the first
+% (= last counted frame of the previous section), writes the list to .aux at
+% end of document. Stops collecting once \appendix has been issued.
+\gdef\@SBCollectedEnds{}
+\gdef\@SBSecSep{}
+% \ifSBInAppendix is declared earlier (with the other user-overridable
+% knobs) so the section page template can read it.
+\let\@SBOrigAppendix\appendix
+\def\appendix{\global\SBInAppendixtrue\@SBOrigAppendix}
+
+\AtBeginSection{%
+    \ifSBInAppendix\else
+        \ifnum\value{section}>1\relax
+            \xappto\@SBCollectedEnds{\@SBSecSep\the\value{framenumber}}%
+            \gdef\@SBSecSep{,}%
+        \fi
+    \fi
+}
+
+% Inject a section title slide at every \section -- both in the main talk
+% and after \appendix. Uses [plain] (NOT gotham's [section] key) so gotham's
+% `section frame` template doesn't fire and silently override our `section
+% page` style. The section page itself omits "Section N" in appendix mode.
+\AtBeginSection{%
+    \frame[plain, noframenumbering]{\usebeamertemplate*{section page}}%
+}
+
+\AtEndDocument{%
+    \immediate\write\@auxout{%
+        \string\gdef\string\SectionEndFrames{\@SBCollectedEnds}%
+    }%
+}
+
+\endinput
